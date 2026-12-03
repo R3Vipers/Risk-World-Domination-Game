@@ -112,10 +112,9 @@ public class ServerSocketHandler implements Runnable {
             // Elect first player by dice roll and shuffle cards deck.
             while (notAllInitialised(InitState.FIRST_PLAYER_ELECTABLE));
             seed.finalise();
-            getFirstPlayer(gameState);
+            getFirstPlayer(gameState); // nulls HostForwarder.seed and allocates a fresh RNG in this.seed
 
-            Thread.sleep(10);
-
+            // Install the shuffle seed. Listeners wait for null then non-null before their second getRolls().
             HostForwarder.setSeed(seed);
             ListenerThread.shuffleCards();
             while (notAllInitialised(InitState.DECK_SHUFFLED));
@@ -127,8 +126,6 @@ public class ServerSocketHandler implements Runnable {
         } catch (IOException e){
             System.err.println("Error while initialising game");
         } catch (HashMismatchException e) {
-            e.printStackTrace();
-        } catch (InterruptedException e) {
             e.printStackTrace();
         }
         //TODO ListenerThread remove player if error occurs!

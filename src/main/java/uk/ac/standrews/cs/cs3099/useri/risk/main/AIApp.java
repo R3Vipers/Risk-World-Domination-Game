@@ -4,6 +4,8 @@ import uk.ac.standrews.cs.cs3099.useri.risk.clients.AI.BulldogAIClient;
 import uk.ac.standrews.cs.cs3099.useri.risk.clients.AI.ChihuahuaAIClient;
 import uk.ac.standrews.cs.cs3099.useri.risk.clients.AI.GreatDaneAIClient;
 import uk.ac.standrews.cs.cs3099.useri.risk.clients.AI.GreyhoundAIClient;
+import uk.ac.standrews.cs.cs3099.useri.risk.clients.AI.RiskSimAIClient;
+import uk.ac.standrews.cs.cs3099.useri.risk.clients.AI.SpectraAIClient;
 import uk.ac.standrews.cs.cs3099.useri.risk.clients.AI.evolve.CommandRaterAIClient;
 import uk.ac.standrews.cs.cs3099.useri.risk.clients.AI.evolve.EvolvedCommandRaterAIClient;
 import uk.ac.standrews.cs.cs3099.useri.risk.clients.Client;
@@ -23,6 +25,8 @@ public class AIApp {
         aiClients.add("Chihuahua");
         aiClients.add("CommandRater");
         aiClients.add("CommandRaterEvolved");
+        aiClients.add("RiskSim");
+        aiClients.add("Spectra");
         return aiClients;
     }
 
@@ -39,6 +43,8 @@ public class AIApp {
             case "Chihuahua" : return new ChihuahuaAIClient(null);
             case "CommandRater" : return new CommandRaterAIClient();
             case "CommandRaterEvolved" : return new EvolvedCommandRaterAIClient();
+            case "RiskSim" : return new RiskSimAIClient(null);
+            case "Spectra" : return new SpectraAIClient(null);
             default: return null;
         }
     }

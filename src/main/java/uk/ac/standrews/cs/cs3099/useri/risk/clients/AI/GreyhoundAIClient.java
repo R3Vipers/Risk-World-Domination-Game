@@ -243,7 +243,7 @@ public class GreyhoundAIClient extends AI{
         return ret;
     }
 
-    private ArrayList<Command> getAllPossibleFortifyCommands(){
+    protected ArrayList<Command> getAllPossibleFortifyCommands(){
         ArrayList<Command> ret = new ArrayList<>();
         CountrySet allTargets = getPlayer().getOwnedCountriesWithEnemyBoundaries();
         //Todo improve

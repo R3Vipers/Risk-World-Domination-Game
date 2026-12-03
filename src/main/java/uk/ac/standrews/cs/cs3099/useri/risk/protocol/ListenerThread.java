@@ -3,6 +3,7 @@ package uk.ac.standrews.cs.cs3099.useri.risk.protocol;
 import uk.ac.standrews.cs.cs3099.useri.risk.clients.Client;
 import uk.ac.standrews.cs.cs3099.useri.risk.game.gameModel.Player;
 import uk.ac.standrews.cs.cs3099.useri.risk.helpers.randomnumbers.HashMismatchException;
+import uk.ac.standrews.cs.cs3099.useri.risk.helpers.randomnumbers.RandomNumberGenerator;
 import uk.ac.standrews.cs.cs3099.useri.risk.protocol.commands.*;
 import uk.ac.standrews.cs.cs3099.useri.risk.protocol.exceptions.InitialisationException;
 
@@ -30,7 +31,8 @@ class ListenerThread implements Runnable {
     private Player player;
     private PrintWriter output;
     private BufferedReader input;
-    private InitState state = InitState.STAGE_CONNECTING;
+    /** Volatile: the host busy-waits on this from another thread. */
+    private volatile InitState state = InitState.STAGE_CONNECTING;
     private MessageQueue messageQueue;
     private int version;
     private ArrayList<String> customs;
@@ -141,8 +143,16 @@ class ListenerThread implements Runnable {
             fw = new HostForwarder(messageQueue, MOVE_TIMEOUT, ACK_TIMEOUT, ID, input);
 
             fw.getRolls();
+            // Capture the first-player seed, then wait until the host replaces it. Waiting only
+            // for null is racy: the host may null and install the shuffle seed before we sample.
+            RandomNumberGenerator firstPlayerSeed = HostForwarder.getSeed();
             state = InitState.FIRST_PLAYER_ELECTABLE;
-            //HostForwarder.setSeed(null);
+            while (HostForwarder.getSeed() == firstPlayerSeed) {
+                Thread.sleep(5);
+            }
+            while (HostForwarder.getSeed() == null) {
+                Thread.sleep(5);
+            }
 
             fw.getRolls();
             state = InitState.DECK_SHUFFLED;
@@ -182,8 +192,9 @@ class ListenerThread implements Runnable {
         return reply;
     }
 
+    /** True once this listener has reached <code>instate</code> or any later init stage. */
     public boolean initialised(InitState instate) {
-        return state.equals(instate);
+        return state.ordinal() >= instate.ordinal();
     }
 
     public int getVersion() {

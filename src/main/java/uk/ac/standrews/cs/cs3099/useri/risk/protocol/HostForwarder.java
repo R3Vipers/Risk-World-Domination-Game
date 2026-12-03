@@ -24,7 +24,8 @@ import java.util.ArrayList;
  */
 class HostForwarder {
     private static State state;
-    private static RandomNumberGenerator seed;
+    /** Shared seed; volatile so listener barriers see host swaps promptly. */
+    private static volatile RandomNumberGenerator seed;
 
     private final int MOVE_TIMEOUT;
     private final int ACK_TIMEOUT;
@@ -64,6 +65,11 @@ class HostForwarder {
      */
     public static void setSeed(RandomNumberGenerator seed) {
         HostForwarder.seed = seed;
+    }
+
+    /** Current shared seed, or null while the host is swapping between roll rounds. */
+    public static RandomNumberGenerator getSeed() {
+        return seed;
     }
 
     /**

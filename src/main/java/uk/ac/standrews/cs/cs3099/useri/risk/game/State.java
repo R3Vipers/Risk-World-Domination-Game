@@ -172,11 +172,11 @@ public class State implements JSONAware {
         return map.getAllCountries().get(id);
     }
 
-    ContinentSet getContinents(){
+    public ContinentSet getContinents(){
         return map.getContinents();
     }
 
-    private ArrayList<Player> getPlayers (){
+    public ArrayList<Player> getPlayers (){
         return players;
     }
 

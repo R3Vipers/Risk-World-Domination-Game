@@ -1,6 +1,5 @@
 package uk.ac.standrews.cs.cs3099.useri.risk.clients.AI.evolve;
 
-import com.sun.org.apache.xml.internal.security.Init;
 import uk.ac.standrews.cs.cs3099.useri.risk.clients.AI.evolve.genetic.Gene;
 import uk.ac.standrews.cs.cs3099.useri.risk.clients.AI.evolve.genetic.Initialiser;
 
