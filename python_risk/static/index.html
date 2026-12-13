@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Risk — World Domination</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Manrope:wght@400;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/static/css/app.css" />
+  </head>
+  <body>
+    <section id="lobby-view">
+      <div class="lobby-shell">
+        <header class="brand-block">
+          <h1>Risk</h1>
+          <p>Host a table, invite the room, and fight for every coast and continent.</p>
+        </header>
+
+        <div class="panel-grid">
+          <form class="panel" id="create-form">
+            <h2>Host a game</h2>
+            <div class="field">
+              <label for="host-name">Your name</label>
+              <input id="host-name" name="name" maxlength="24" required placeholder="Commander" />
+            </div>
+            <div class="field">
+              <label for="max-players">Players</label>
+              <select id="max-players" name="max_players">
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4" selected>4</option>
+                <option value="5">5</option>
+                <option value="6">6</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="blitz-rule">Blitz dice</label>
+              <select id="blitz-rule" name="blitz_rule">
+                <option value="true_random">True Random</option>
+                <option value="balanced">Balanced Blitz</option>
+              </select>
+              <small class="hint">Balanced Blitz reduces extreme outcomes. Manual rolls stay random.</small>
+            </div>
+            <div class="actions">
+              <button type="submit">Create room</button>
+            </div>
+          </form>
+
+          <form class="panel" id="join-form">
+            <h2>Join a game</h2>
+            <div class="field">
+              <label for="join-name">Your name</label>
+              <input id="join-name" name="name" maxlength="24" required placeholder="Rival" />
+            </div>
+            <div class="field">
+              <label for="join-code">Room code</label>
+              <input id="join-code" name="code" maxlength="12" required placeholder="ABC123" />
+            </div>
+            <div class="actions">
+              <button type="submit" class="secondary">Join room</button>
+            </div>
+          </form>
+
+          <div class="panel waiting-panel hidden" id="waiting">
+            <h2>Lobby</h2>
+            <div class="room-meta">Room code</div>
+            <div class="room-code" id="room-code">------</div>
+            <div class="room-meta" id="lobby-rule"></div>
+            <div class="player-list" id="player-list"></div>
+            <div class="actions">
+              <label id="bot-option" class="hidden"><input type="checkbox" id="spectra"> Add Spectra opponent</label>
+              <button type="button" id="start-btn" class="hidden">Start game</button>
+            </div>
+            <p class="room-meta">Share the code with players on your network. They open this same site and join.</p>
+          </div>
+        </div>
+        <p class="error" id="lobby-error"></p>
+      </div>
+    </section>
+
+    <section id="play-view" class="hidden">
+      <aside class="side-panel">
+        <div>
+          <h1>Risk</h1>
+          <div id="you-label" class="room-meta"></div>
+        </div>
+
+        <div class="status-card">
+          <h2>Phase</h2>
+          <div class="stage-pill" id="stage-pill">SETUP</div>
+        </div>
+
+        <div class="turn-card">
+          <h2>Your move</h2>
+          <p class="hint" id="turn-hint">Waiting…</p>
+          <div id="turn-controls" class="actions"></div>
+        </div>
+
+        <div class="players-card">
+          <h2>Commanders</h2>
+          <div id="players-card"></div>
+        </div>
+      </aside>
+
+      <div class="map-wrap">
+        <canvas id="map-canvas"></canvas>
+        <div class="toast" id="toast"></div>
+      </div>
+    </section>
+
+    <div id="win-overlay" class="win-overlay hidden">
+      <div class="win-card">
+        <h2>Victory</h2>
+        <p id="win-text"></p>
+      </div>
+    </div>
+
+    <script src="/static/js/gameData.js"></script>
+    <script src="/static/js/paths.js"></script>
+    <script src="/static/js/map.js"></script>
+    <script src="/static/js/app.js"></script>
+  </body>
+</html>

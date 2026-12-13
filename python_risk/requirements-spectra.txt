@@ -1,0 +1,3 @@
+-r requirements.txt
+https://shadowprover-spectra.s3.amazonaws.com/py313/shadowprover-1.2.60-py3-none-any.whl
+python-Levenshtein
