@@ -1,11 +1,21 @@
+"""Mutable board, turn order and capture state for one match."""
+
 from __future__ import annotations
 
 from typing import Any
 
-from .model import PLAYER_COLORS, Country, Player, RiskCard, RiskMap, TurnStage
+from .constants import (
+    MIN_REINFORCEMENTS,
+    PLAYER_COLORS,
+    STARTING_ARMIES,
+    TERRITORIES_PER_ARMY,
+)
+from .model import Country, Player, RiskCard, RiskMap, TurnStage
 
 
 class GameState:
+    """Track a single game from initial placement through victory."""
+
     def __init__(self, risk_map: RiskMap, players: list[Player]) -> None:
         self.spectra_log = None
         self.blitz_rule = "true_random"
@@ -22,14 +32,11 @@ class GameState:
         self.pre_game_play = True
         self.turns = 0
         self.deploy_bonus_countries: set[int] | None = None
-        self.attack_capture_needed = False
-        self.attack_capture_origin: int | None = None
-        self.attack_capture_destination: int | None = None
-        self.attack_capture_min_armies = -1
+        self.clear_attack_capture()
         self.lost_players: list[int] = []
         self.last_battle: dict[str, Any] | None = None
 
-        armies = 20 + (6 - len(players)) * 5
+        armies = STARTING_ARMIES[len(players)]
         for i, player in enumerate(players):
             player.unassigned_armies = armies
             player.color = PLAYER_COLORS[i % len(PLAYER_COLORS)]
@@ -54,6 +61,7 @@ class GameState:
         self.stage = self.stage.next()
 
     def next_player(self) -> None:
+        """Advance past eliminated players and count the turn transition."""
         idx = self.player_order.index(self.current_player_id)
         for offset in range(1, len(self.player_order) + 1):
             candidate = self.player_order[(idx + offset) % len(self.player_order)]
@@ -63,25 +71,31 @@ class GameState:
         self.turns += 1
 
     def end_turn(self) -> None:
+        """Pass control and reset rewards and combat history."""
         self.next_player()
+        self._begin_turn()
+
+    def end_pre_game(self) -> None:
+        """Return control to the first player after initial placement."""
+        self.pre_game_play = False
+        self.current_player_id = self.first_player_id
+        self._begin_turn()
+
+    def _begin_turn(self) -> None:
+        """Reset per-turn state before the active player can trade cards."""
         if not self.pre_game_play:
             self.pre_turn_calculate_unassigned_armies(self.current_player)
-        self.stage = TurnStage.FINISH.next()
+        self.stage = TurnStage.TRADING
         self.won_battle = False
         self.last_battle = None
 
-    def end_pre_game(self) -> None:
-        self.pre_game_play = False
-        self.current_player_id = self.first_player_id
-        self.pre_turn_calculate_unassigned_armies(self.current_player)
-        self.stage = TurnStage.FINISH.next()
-        self.won_battle = False
-
     def pre_turn_calculate_unassigned_armies(self, player: Player) -> None:
-        amount = max(3, len(player.occupied) // 3)
+        """Combine territory income with bonuses for fully controlled continents."""
+        amount = max(MIN_REINFORCEMENTS, len(player.occupied) // TERRITORIES_PER_ARMY)
         for continent in self.map.continents.values():
             if continent.country_ids and all(
-                self.map.countries[cid].owner_id == player.player_id for cid in continent.country_ids
+                self.map.countries[cid].owner_id == player.player_id
+                for cid in continent.country_ids
             ):
                 amount += continent.reinforcement_value
         player.unassigned_armies = amount
@@ -95,6 +109,7 @@ class GameState:
         return self.deck.pop(0)
 
     def record_attack_capture(self, origin: int, destination: int, minimum: int) -> None:
+        """Pause further attacks until the winner moves troops into the new territory."""
         self.attack_capture_needed = True
         self.attack_capture_origin = origin
         self.attack_capture_destination = destination
@@ -107,6 +122,7 @@ class GameState:
         self.attack_capture_min_armies = -1
 
     def win_conditions_met(self) -> bool:
+        """Record the first player controlling the whole map."""
         total = len(self.map.countries)
         for player in self.players.values():
             if len(player.occupied) == total:
@@ -115,6 +131,7 @@ class GameState:
         return False
 
     def remove_eliminated_players(self) -> list[int]:
+        """Remove players without countries once setup has finished."""
         removed: list[int] = []
         if self.pre_game_play:
             return removed
@@ -137,6 +154,7 @@ class GameState:
         eliminated.cards.clear()
 
     def to_dict(self, viewer_id: int | None = None) -> dict[str, Any]:
+        """Serialize the board and restrict card details to the requested viewer."""
         players_out = []
         for pid in self.player_order:
             player = self.players[pid]

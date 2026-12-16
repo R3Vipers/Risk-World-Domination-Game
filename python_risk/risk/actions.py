@@ -1,9 +1,14 @@
+"""Validate player commands and apply legal changes to the shared game state."""
+
 from __future__ import annotations
 
 from typing import Any
 
-from .combat import DiceMode, max_attack_dice, resolve_balanced, resolve_blitz, resolve_round
-from .model import RiskCard, RiskCardType, TurnStage
+from .cards import bonus_countries, trade_armies, valid_set
+from .combat import resolve_balanced, resolve_blitz, resolve_round
+from .constants import MAX_ATTACK_DICE, TRADE_SIZE, TRADE_TERRITORY_BONUS
+from .dice import DiceMode, max_attack_dice
+from .model import TurnStage
 from .state import GameState
 
 
@@ -17,6 +22,7 @@ def _require_current(state: GameState, player_id: int) -> None:
 
 
 def setup_claim(state: GameState, player_id: int, country_id: int) -> dict[str, Any]:
+    """Claim an empty country or reinforce one after the map fills."""
     _require_current(state, player_id)
     if not state.pre_game_play:
         raise ActionError("Setup phase is over")
@@ -50,6 +56,7 @@ def setup_claim(state: GameState, player_id: int, country_id: int) -> dict[str, 
 
 
 def trade_in(state: GameState, player_id: int, card_ids: list[int] | None) -> dict[str, Any]:
+    """Exchange a valid set or skip trading, then enter deployment."""
     _require_current(state, player_id)
     if state.pre_game_play or state.stage != TurnStage.TRADING:
         raise ActionError("Cannot trade now")
@@ -59,7 +66,7 @@ def trade_in(state: GameState, player_id: int, card_ids: list[int] | None) -> di
         state.next_stage()
         return {"ok": True, "type": "trade_skip", "armies": 0}
 
-    if len(card_ids) != 3:
+    if len(card_ids) != TRADE_SIZE:
         raise ActionError("Trade requires exactly 3 cards")
     cards = []
     for cid in card_ids:
@@ -68,12 +75,12 @@ def trade_in(state: GameState, player_id: int, card_ids: list[int] | None) -> di
             raise ActionError(f"Missing card {cid}")
         cards.append(card)
 
-    armies = _calculate_trade_armies(state, player_id, cards)
-    if armies == 0:
+    if not valid_set(cards):
         raise ActionError("Invalid card set")
 
+    bonus = bonus_countries(state, player_id, cards)
+    armies = trade_armies(state.card_sets_traded_in, bool(bonus))
     player.unassigned_armies += armies
-    bonus = _countries_for_traded_cards(state, player_id, cards)
     state.deploy_bonus_countries = bonus
     state.card_sets_traded_in += 1
     player.remove_cards(cards)
@@ -82,6 +89,7 @@ def trade_in(state: GameState, player_id: int, card_ids: list[int] | None) -> di
 
 
 def deploy(state: GameState, player_id: int, placements: dict[int, int]) -> dict[str, Any]:
+    """Validate the full allocation before spending the reserve."""
     _require_current(state, player_id)
     if state.pre_game_play or state.stage != TurnStage.DEPLOYING:
         raise ActionError("Cannot deploy now")
@@ -99,9 +107,16 @@ def deploy(state: GameState, player_id: int, placements: dict[int, int]) -> dict
         if country.owner_id != player_id:
             raise ActionError("Can only deploy to owned countries")
 
-    if state.deploy_bonus_countries and player.unassigned_armies >= 2:
-        if not any(placements.get(cid, 0) >= 2 for cid in state.deploy_bonus_countries):
-            raise ActionError("Must place at least 2 armies on a traded-card territory")
+    if (
+        state.deploy_bonus_countries
+        and player.unassigned_armies >= TRADE_TERRITORY_BONUS
+        and not any(
+            placements.get(cid, 0) >= TRADE_TERRITORY_BONUS for cid in state.deploy_bonus_countries
+        )
+    ):
+        raise ActionError(
+            f"Must place at least {TRADE_TERRITORY_BONUS} armies on a traded-card territory"
+        )
 
     for country_id, armies in placements.items():
         state.get_country(country_id).troops += armies
@@ -110,6 +125,72 @@ def deploy(state: GameState, player_id: int, placements: dict[int, int]) -> dict
     state.deploy_bonus_countries = None
     state.next_stage()
     return {"ok": True, "type": "deploy", "placements": placements}
+
+
+def _resolve_attack(attacker_troops, defender_troops, blitz_rule, mode, attack_dice_count, commit):
+    """Resolve dice before mutating ownership or moving armies."""
+    # Per-attack choice (RGD): client must send blitz or classic/manual each attack.
+    if mode in ("manual", "classic"):
+        dice_mode: DiceMode = "classic"
+    elif mode == "blitz":
+        dice_mode = "blitz"
+    else:
+        raise ActionError("Each attack needs a dice mode: blitz or manual")
+
+    if dice_mode == "classic":
+        dice = (
+            attack_dice_count if attack_dice_count is not None else max_attack_dice(attacker_troops)
+        )
+        try:
+            round_result = resolve_round(attacker_troops, defender_troops, dice)
+        except ValueError as exc:
+            raise ActionError(str(exc)) from exc
+        attacker_lost = round_result["attacker_lost"]
+        defender_lost = round_result["defender_lost"]
+        conquered = defender_lost >= defender_troops
+        result: dict[str, Any] = {
+            "ok": True,
+            "type": "attack",
+            "mode": "classic",
+            "rounds": [round_result],
+            "attacker_dice": round_result["attacker_dice"],
+            "defender_dice": round_result["defender_dice"],
+            "attacker_lost": attacker_lost,
+            "defender_lost": defender_lost,
+            "conquered": conquered,
+        }
+    else:
+        committed = commit if commit is not None else attacker_troops - 1
+        try:
+            if not 1 <= committed < attacker_troops:
+                raise ValueError("Commit at least one troop and leave one behind")
+            if blitz_rule == "balanced":
+                blitz = resolve_balanced(committed, defender_troops)
+            else:
+                blitz = resolve_blitz(attacker_troops, defender_troops, committed)
+        except ValueError as exc:
+            raise ActionError(str(exc)) from exc
+        if blitz_rule != "balanced" and not blitz["rounds"]:
+            raise ActionError("Unable to resolve blitz with those troops")
+        attacker_lost = blitz["attacker_lost"]
+        defender_lost = blitz["defender_lost"]
+        conquered = blitz["conquered"]
+        result = {
+            "ok": True,
+            "type": "attack",
+            "mode": "blitz",
+            "blitz_rule": blitz_rule,
+            "rounds": blitz["rounds"],
+            "rounds_fought": len(blitz["rounds"]),
+            "attacker_dice": blitz["attacker_dice"],
+            "defender_dice": blitz["defender_dice"],
+            "attacker_lost": attacker_lost,
+            "defender_lost": defender_lost,
+            "conquered": conquered,
+            "commit": committed,
+        }
+
+    return result
 
 
 def attack(
@@ -140,66 +221,12 @@ def attack(
     if attacker.troops < 2:
         raise ActionError("Need at least 2 troops to attack")
 
-    # Per-attack choice (RGD): client must send blitz or classic/manual each attack.
-    if mode in ("manual", "classic"):
-        dice_mode: DiceMode = "classic"
-    elif mode == "blitz":
-        dice_mode = "blitz"
-    else:
-        raise ActionError("Each attack needs a dice mode: blitz or manual")
-
-    if dice_mode == "classic":
-        dice = attack_dice_count if attack_dice_count is not None else max_attack_dice(attacker.troops)
-        try:
-            round_result = resolve_round(attacker.troops, defender.troops, dice)
-        except ValueError as exc:
-            raise ActionError(str(exc)) from exc
-        attacker_lost = round_result["attacker_lost"]
-        defender_lost = round_result["defender_lost"]
-        conquered = defender_lost >= defender.troops
-        result: dict[str, Any] = {
-            "ok": True,
-            "type": "attack",
-            "mode": "classic",
-            "rounds": [round_result],
-            "attacker_dice": round_result["attacker_dice"],
-            "defender_dice": round_result["defender_dice"],
-            "attacker_lost": attacker_lost,
-            "defender_lost": defender_lost,
-            "conquered": conquered,
-        }
-    else:
-        committed = commit if commit is not None else attacker.troops - 1
-        try:
-            if not 1 <= committed < attacker.troops:
-                raise ValueError("Commit at least one troop and leave one behind")
-            if state.blitz_rule == "balanced":
-                blitz = resolve_balanced(committed, defender.troops)
-            else:
-                blitz = resolve_blitz(attacker.troops, defender.troops, committed)
-        except ValueError as exc:
-            raise ActionError(str(exc)) from exc
-        if state.blitz_rule != "balanced" and not blitz["rounds"]:
-            raise ActionError("Unable to resolve blitz with those troops")
-        attacker_lost = blitz["attacker_lost"]
-        defender_lost = blitz["defender_lost"]
-        conquered = blitz["conquered"]
-        result = {
-            "ok": True,
-            "type": "attack",
-            "mode": "blitz",
-            "blitz_rule": state.blitz_rule,
-            "rounds": blitz["rounds"],
-            "rounds_fought": len(blitz["rounds"]),
-            "attacker_dice": blitz["attacker_dice"],
-            "defender_dice": blitz["defender_dice"],
-            "attacker_lost": attacker_lost,
-            "defender_lost": defender_lost,
-            "conquered": conquered,
-            "commit": committed,
-        }
-
-    if conquered:
+    result = _resolve_attack(
+        attacker.troops, defender.troops, state.blitz_rule, mode, attack_dice_count, commit
+    )
+    attacker_lost = result["attacker_lost"]
+    defender_lost = result["defender_lost"]
+    if result["conquered"]:
         defender_owner = defender.owner_id
         assert defender_owner is not None
         state.territory_captured()
@@ -213,7 +240,7 @@ def attack(
             final_round = result["rounds"][-1]
             minimum = max(1, final_round["dice"] - final_round["attacker_lost"])
         else:
-            minimum = min(3, result["commit"] - attacker_lost)
+            minimum = min(MAX_ATTACK_DICE, result["commit"] - attacker_lost)
         if attacker.troops > 1:
             minimum = min(minimum, attacker.troops - 1)
         else:
@@ -234,6 +261,7 @@ def attack(
 
 
 def attack_capture(state: GameState, player_id: int, armies: int) -> dict[str, Any]:
+    """Move survivors into the captured territory and release the attack lock."""
     _require_current(state, player_id)
     if not state.attack_capture_needed:
         raise ActionError("No capture pending")
@@ -256,6 +284,7 @@ def attack_capture(state: GameState, player_id: int, armies: int) -> dict[str, A
 
 
 def end_attacks(state: GameState, player_id: int) -> dict[str, Any]:
+    """Award at most one conquest card before fortification."""
     _require_current(state, player_id)
     if state.pre_game_play or state.stage != TurnStage.BATTLES:
         raise ActionError("Not in battle stage")
@@ -278,6 +307,7 @@ def fortify(
     to_id: int | None,
     armies: int | None,
 ) -> dict[str, Any]:
+    """Optionally move armies between friendly neighbours, then pass the turn."""
     _require_current(state, player_id)
     if state.pre_game_play or state.stage != TurnStage.FORTIFY:
         raise ActionError("Cannot fortify now")
@@ -300,58 +330,8 @@ def fortify(
     return {"ok": True, "type": "fortify_skip"}
 
 
-def _countries_for_traded_cards(
-    state: GameState, player_id: int, cards: list[RiskCard]
-) -> set[int] | None:
-    occupied: set[int] = set()
-    for card in cards:
-        if card.card_type == RiskCardType.WILDCARD:
-            continue
-        country = state.map.countries.get(card.card_id)
-        if country and country.owner_id == player_id:
-            occupied.add(country.country_id)
-    return occupied or None
-
-
-def _calculate_trade_armies(state: GameState, player_id: int, cards: list[RiskCard]) -> int:
-    counts = {
-        RiskCardType.CAVALRY: 0,
-        RiskCardType.ARTILLERY: 0,
-        RiskCardType.INFANTRY: 0,
-        RiskCardType.WILDCARD: 0,
-    }
-    for card in cards:
-        counts[card.card_type] += 1
-
-    cavalry, artillery, infantry, wild = (
-        counts[RiskCardType.CAVALRY],
-        counts[RiskCardType.ARTILLERY],
-        counts[RiskCardType.INFANTRY],
-        counts[RiskCardType.WILDCARD],
-    )
-    valid = (
-        (cavalry == 1 and artillery == 1 and infantry == 1)
-        or cavalry == 3
-        or infantry == 3
-        or artillery == 3
-        or (wild == 1 and cavalry + infantry + artillery == 2)
-        or (wild == 2 and cavalry + infantry + artillery == 1)
-        or wild == 3
-    )
-    if not valid:
-        return 0
-
-    set_number = state.card_sets_traded_in + 1
-    if set_number < 6:
-        armies = (set_number + 1) * 2
-    else:
-        armies = (set_number - 3) * 5
-    if _countries_for_traded_cards(state, player_id, cards):
-        armies += 2
-    return armies
-
-
 def apply_action(state: GameState, player_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+    """Dispatch human and bot payloads through the same rule checks."""
     action = payload.get("action")
     if action == "setup":
         return setup_claim(state, player_id, int(payload["country_id"]))

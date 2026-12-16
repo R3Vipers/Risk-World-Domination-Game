@@ -14,8 +14,10 @@ class CombatTests(unittest.TestCase):
         self.assertAlmostEqual(blitz_probability(3, 2), 0.655954, places=6)
         self.assertIsNone(blitz_probability(500, 500))
         self.assertEqual(compare_dice([5, 4, 1], [5, 4]), (2, 0))
-        self.assertEqual({(a, d): round(p * 7776) for a, d, p in round_distribution(3, 2)},
-                         {(0, 2): 2890, (1, 1): 2611, (2, 0): 2275})
+        self.assertEqual(
+            {(a, d): round(p * 7776) for a, d, p in round_distribution(3, 2)},
+            {(0, 2): 2890, (1, 1): 2611, (2, 0): 2275},
+        )
 
     @patch("risk.combat.roll_dice", side_effect=[[4, 3, 1], [6, 5], [2], [2, 1]])
     def test_partial_commitment(self, roll):
@@ -32,11 +34,17 @@ class CombatTests(unittest.TestCase):
         self.assertEqual(len(result["rounds"]), 1)
 
     def test_bot_reconsiders_after_manual(self):
-        countries = {1: SimpleNamespace(troops=4, neighbours={2}),
-                     2: SimpleNamespace(troops=2, neighbours={1})}
-        state = SimpleNamespace(blitz_rule="true_random", current_player=SimpleNamespace(occupied={1}),
-                                stage=TurnStage.BATTLES, deploy_bonus_countries=None,
-                                map=SimpleNamespace(countries=countries))
+        countries = {
+            1: SimpleNamespace(troops=4, neighbours={2}),
+            2: SimpleNamespace(troops=2, neighbours={1}),
+        }
+        state = SimpleNamespace(
+            blitz_rule="true_random",
+            current_player=SimpleNamespace(occupied={1}),
+            stage=TurnStage.BATTLES,
+            deploy_bonus_countries=None,
+            map=SimpleNamespace(countries=countries),
+        )
         pending = [["balanced", 1, 2, 4, 2], ["safe", 2, 3, 3, 1]]
         self.assertEqual(planned_action(state, pending)["mode"], "classic")
         self.assertFalse(pending)
@@ -46,7 +54,7 @@ class CombatTests(unittest.TestCase):
     def test_balanced(self):
         from .combat import balanced_distribution, recommended_mode, resolve_balanced
 
-        self.assertAlmostEqual(blitz_probability(2, 1, "balanced"), .88899276)
+        self.assertAlmostEqual(blitz_probability(2, 1, "balanced"), 0.88899276)
         self.assertEqual(blitz_probability(3, 1, "balanced"), 1)
         self.assertEqual(blitz_probability(1, 5, "balanced"), 0)
         self.assertEqual(recommended_mode(3, 2, "balanced"), "blitz")

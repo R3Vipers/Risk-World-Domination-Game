@@ -2,12 +2,53 @@
 
 Self-contained Python 3.12 remake of the Risk World Domination Game: same core rules, host/join multiplayer, and a refreshed web UI. Hosts can optionally add one Spectra opponent.
 
-## Requirements
+## Windows quick start with Spectra
+
+Use a Windows 11 Intel or AMD x64 laptop with internet access and permission
+to enable WSL. Python, Git and E are installed inside Ubuntu. No IDE is needed.
+
+1. In **PowerShell as Administrator**, install [Ubuntu on WSL](https://learn.microsoft.com/windows/wsl/install).
+   Skip this step if Ubuntu is already set up.
+
+   ```powershell
+   wsl --install -d Ubuntu
+   ```
+
+2. Restart if prompted. Open **Ubuntu** from Start and create a Linux username
+   and password. Remember this password for the installation prompt. Close Ubuntu.
+3. Extract the project ZIP. In File Explorer open the folder containing
+   `setup-spectra.sh` and `run-spectra.sh`. Type `powershell` in the address bar
+   and press Enter. Use this regular PowerShell window for the remaining commands.
+4. Run the one-time setup. Enter the Ubuntu password if asked. Password typing
+   stays invisible. Allow time for downloads, compilation and test games.
+
+   ```powershell
+   wsl -d Ubuntu -e bash setup-spectra.sh
+   ```
+
+   The script uses `~/risk-spectra` inside Ubuntu for uv, Python 3.13, the game
+   dependencies, ShadowProver 1.2.60 and a higher-order E build. It reuses
+   existing installations there. Wait for **Setup passed** before continuing.
+5. Start the server and leave the terminal open.
+
+   ```powershell
+   wsl -d Ubuntu -e bash run-spectra.sh
+   ```
+
+6. In your Windows browser open [the game](http://127.0.0.1:8765/).
+   Enter a name, select two players, create a room, check **Add Spectra opponent**
+   and click **Start game**. Press Ctrl+C in PowerShell to stop the server.
+   On later runs repeat only steps 5 and 6 from the same folder.
+
+If Windows blocks WSL on a managed laptop, contact campus IT. If setup stops,
+check the first error and rerun step 4 after correcting it.
+
+## Requirements for manual setup
 
 - Python 3.12+
 - Network access only if joining across machines
 
-## Setup
+## Manual setup for human players
 
 ```bash
 cd python_risk
@@ -22,7 +63,7 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-## Spectra opponent (Linux or Ubuntu on WSL)
+## Manual Spectra setup for Linux
 
 From the repository root in PowerShell, use the installed WSL environment with
 `wsl bash python_risk/run-spectra.sh`. Open http://127.0.0.1:8765/, host a room,
@@ -135,13 +176,37 @@ After you pick attacker and defender, choose dice style **for that attack**:
 
 Preference resets to **Blitz** at the start of each of your turns.
 
-## Project layout
+## Key files
 
-```
-python_risk/
-  risk/           # game engine + FastAPI server
-  data/           # classic Risk map JSON
-  static/         # modern web client
-```
+| File | What it does |
+| --- | --- |
+| [run-spectra.sh](run-spectra.sh) | Starts the game with the Spectra environment in WSL. |
+| [risk/server.py](risk/server.py) | Serves the web app, handles requests and sends updates to players. |
+| [risk/session.py](risk/session.py) | Manages rooms, player seats and access tokens. |
+| [risk/constants.py](risk/constants.py) | Defines shared game settings, file paths and the planner timeout. |
+| [risk/model.py](risk/model.py) | Defines players, territories, continents and cards. |
+| [risk/state.py](risk/state.py) | Tracks the board, turn order, reinforcements and victory. |
+| [risk/actions.py](risk/actions.py) | Validates and applies moves for humans and the AI. |
+| [risk/cards.py](risk/cards.py) | Checks card sets and calculates trade rewards. |
+| [risk/dice.py](risk/dice.py) | Defines dice limits and compares opposing rolls. |
+| [risk/odds.py](risk/odds.py) | Calculates conquest odds and recommends Blitz or Manual. |
+| [risk/combat.py](risk/combat.py) | Resolves battles and calculates troop losses. |
+| [risk/bot.py](risk/bot.py) | Prioritizes AI goals and turns plan steps into game moves. |
+| [risk/planning.py](risk/planning.py) | Converts the board into Spectra facts, actions, goals and search limits. |
+| [risk/spectra.py](risk/spectra.py) | Runs Spectra and returns the first successful plan. |
+| [risk/spectra_trace.py](risk/spectra_trace.py) | Logs planning requests, results and executed moves for each game. |
+| [data/defaultMap.json](data/defaultMap.json) | Lists territories, connections, continents and bonuses. |
+| [static/index.html](static/index.html) | Defines the lobby and game screen layout. |
+| [static/js/app.js](static/js/app.js) | Handles player input and synchronizes the browser with the server. |
+| [static/js/map.js](static/js/map.js) | Displays the game map and handles territory selection. |
 
-The original Java implementation remains in the repository root unchanged.
+## Tests
+
+Run the following checks from `python_risk`. The final command requires the
+Spectra environment described above.
+
+```bash
+python -m unittest discover -v
+python -m risk.engine_smoke
+python -m risk.spectra_smoke
+```

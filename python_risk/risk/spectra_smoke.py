@@ -2,14 +2,15 @@ import asyncio
 from unittest.mock import patch
 
 from risk.actions import apply_action
-from risk.server import manager, start_room, perform_action, StartBody, ActionBody
-from risk.spectra import example, solve
 from risk.engine_smoke import run
+from risk.server import ActionBody, StartBody, manager, perform_action, start_room
+from risk.spectra import example, solve
+
 
 async def smoke(rule="true_random"):
     room = manager.create_room("Human", 2, rule)
     assert room["lobby"]["blitz_rule"] == rule
-    auth = dict(code=room["code"], token=room["token"])
+    auth = {"code": room["code"], "token": room["token"]}
     await start_room(StartBody(**auth, spectra=True))
     state = manager.rooms[room["code"]].state
 
@@ -23,7 +24,12 @@ async def smoke(rule="true_random"):
         choices = state.map.unassigned_countries() or state.current_player.occupied
         await play("setup", country_id=min(choices))
     await play("trade")
-    await play("deploy", placements={str(min(state.current_player.occupied)): state.current_player.unassigned_armies})
+    await play(
+        "deploy",
+        placements={
+            str(min(state.current_player.occupied)): state.current_player.unassigned_armies
+        },
+    )
     await play("end_attacks")
     with patch("risk.server.apply_action", wraps=apply_action) as bot_action:
         await play("fortify")
@@ -36,14 +42,15 @@ async def smoke(rule="true_random"):
     assert room["token"] not in trace
     print("Spectra turn ok", state.spectra_log)
 
+
 def deep_plans():
     # One deployment, one transit conquest and six objective territories.
-    board = {x: (x == 0, 1, sorted({x-1, x+1} & set(range(8)))) for x in range(8)}
+    board = {x: (x == 0, 1, sorted({x - 1, x + 1} & set(range(8)))) for x in range(8)}
     for objective in ("continent", "eliminate", "break", "card"):
         targets = list(range(2, 8)) if objective in ("continent", "eliminate") else [7]
         steps = solve(board, 16, [0], [(objective, targets)])
         assert steps[0] == ["place", 0, 1, 16]
-        assert [step[1:3] for step in steps[1:]] == [[x, x+1] for x in range(7)]
+        assert [step[1:3] for step in steps[1:]] == [[x, x + 1] for x in range(7)]
         print(objective, "seven conquests ok")
 
 
@@ -52,7 +59,9 @@ if __name__ == "__main__":
     run()
     board, reserve, allowed, goals = example()
     assert solve(board, reserve, allowed, goals) == [
-        ["place", 1, 1, 6], ["safe", 1, 2, 7, 1], ["safe", 2, 3, 5, 2]
+        ["place", 1, 1, 6],
+        ["safe", 1, 2, 7, 1],
+        ["safe", 2, 3, 5, 2],
     ]
     assert not solve(board, 3, allowed, goals)
     assert solve(board, 4, allowed, goals)[-1][0] == "risky"

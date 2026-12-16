@@ -1,37 +1,45 @@
+"""FastAPI routes and WebSocket notifications for multiplayer games."""
+
 from __future__ import annotations
 
 import asyncio
 import webbrowser
-from pathlib import Path
 from typing import Any
 
 import uvicorn
-from fastapi import FastAPI, Query, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from .session import manager
-from .bot import choose_action
-from .combat import BlitzRule, blitz_probability, recommended_mode
 from .actions import apply_action
+from .bot import choose_action
+from .constants import (
+    DEFAULT_PLAYERS,
+    MAX_NAME_LENGTH,
+    MAX_PLAYERS,
+    MIN_PLAYERS,
+    SERVER_PORT,
+    STATIC_DIR,
+)
+from .dice import BlitzRule
+from .odds import blitz_probability, recommended_mode
+from .session import manager
 from .spectra import check_install
 from .spectra_trace import write
-
-STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 app = FastAPI(title="Risk World Domination", version="1.0.0")
 
 
 class CreateRoomBody(BaseModel):
     blitz_rule: BlitzRule = "true_random"
-    name: str = Field(min_length=1, max_length=24)
-    max_players: int = Field(default=4, ge=2, le=6)
+    name: str = Field(min_length=1, max_length=MAX_NAME_LENGTH)
+    max_players: int = Field(default=DEFAULT_PLAYERS, ge=MIN_PLAYERS, le=MAX_PLAYERS)
 
 
 class JoinRoomBody(BaseModel):
     code: str = Field(min_length=4, max_length=12)
-    name: str = Field(min_length=1, max_length=24)
+    name: str = Field(min_length=1, max_length=MAX_NAME_LENGTH)
 
 
 class StartBody(BaseModel):
@@ -47,6 +55,8 @@ class ActionBody(BaseModel):
 
 
 class ConnectionHub:
+    """Group active WebSockets by room for lobby and turn updates."""
+
     def __init__(self) -> None:
         self.rooms: dict[str, set[WebSocket]] = {}
 
@@ -63,12 +73,13 @@ class ConnectionHub:
             self.rooms.pop(code.upper(), None)
 
     async def broadcast(self, code: str, message: dict[str, Any]) -> None:
+        """Publish a room update and discard unreachable connections."""
         sockets = list(self.rooms.get(code.upper(), set()))
         dead: list[WebSocket] = []
         for ws in sockets:
             try:
                 await ws.send_json(message)
-            except Exception:
+            except (WebSocketDisconnect, OSError, RuntimeError):
                 dead.append(ws)
         for ws in dead:
             self.disconnect(code, ws)
@@ -101,14 +112,19 @@ async def join_room(body: JoinRoomBody) -> dict[str, Any]:
 
 
 @app.get("/api/blitz-odds")
-def blitz_odds(commit: int = Query(ge=1), defenders: int = Query(ge=1),
-               rule: BlitzRule = "true_random"):
-    return {"chance": blitz_probability(commit, defenders, rule),
-            "mode": recommended_mode(commit, defenders, rule)}
+def blitz_odds(
+    commit: int = Query(ge=1), defenders: int = Query(ge=1), rule: BlitzRule = "true_random"
+):
+    """Return the conquest probability and suggested rolling mode."""
+    return {
+        "chance": blitz_probability(commit, defenders, rule),
+        "mode": recommended_mode(commit, defenders, rule),
+    }
 
 
 @app.post("/api/rooms/start")
 async def start_room(body: StartBody) -> dict[str, Any]:
+    """Test the optional planner before creating the match."""
     try:
         if body.spectra:
             room = manager._room(body.code)
@@ -135,6 +151,7 @@ async def get_lobby(code: str, token: str) -> dict[str, Any]:
 
 @app.post("/api/action")
 async def perform_action(body: ActionBody) -> dict[str, Any]:
+    """Run the human command and any resulting bot turn before notifying clients."""
     try:
         result = manager.perform(body.code, body.token, body.action)
     except ValueError as exc:
@@ -149,8 +166,11 @@ async def perform_action(body: ActionBody) -> dict[str, Any]:
             action = await asyncio.to_thread(choose_action, state, pending)
             outcome = apply_action(state, room.bot_id, action)
             if action["action"] != "setup":
-                summary = {k: outcome[k] for k in ("attacker_lost", "defender_lost", "conquered")
-                           if k in outcome}
+                summary = {
+                    k: outcome[k]
+                    for k in ("attacker_lost", "defender_lost", "conquered")
+                    if k in outcome
+                }
                 write(state.spectra_log, f"PLAYED {action} {summary or ''}")
         result["state"] = state.to_dict(viewer_id=room.seats[body.token].player_id)
     await hub.broadcast(
@@ -166,6 +186,7 @@ async def perform_action(body: ActionBody) -> dict[str, Any]:
 
 @app.websocket("/ws/{code}")
 async def room_socket(websocket: WebSocket, code: str, token: str = "") -> None:
+    """Track connections and notify the lobby when seats connect or leave."""
     await hub.connect(code, websocket)
     if token:
         manager.mark_connection(code, token, True)
@@ -190,8 +211,9 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
 def main() -> None:
+    """Run the local game server and open the browser after startup."""
     host = "0.0.0.0"
-    port = 8765
+    port = SERVER_PORT
 
     async def _open_browser() -> None:
         await asyncio.sleep(0.8)

@@ -1,3 +1,5 @@
+"""Room membership, seat authentication and game lifecycle."""
+
 from __future__ import annotations
 
 import secrets
@@ -6,9 +8,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .actions import ActionError, apply_action
+from .constants import DEFAULT_PLAYERS, MAX_PLAYERS, MIN_PLAYERS
 from .model import Player, RiskMap, default_map_path
-from .state import GameState
 from .spectra_trace import start_trace
+from .state import GameState
 
 
 @dataclass
@@ -32,6 +35,7 @@ class Room:
     next_player_id: int = 0
 
     def public_lobby(self) -> dict[str, Any]:
+        """Expose connected seats without disclosing their credentials."""
         return {
             "code": self.code,
             "max_players": self.max_players,
@@ -45,12 +49,17 @@ class Room:
 
 
 class GameManager:
+    """Maintain in-memory rooms and validate player requests."""
+
     def __init__(self) -> None:
         self.rooms: dict[str, Room] = {}
 
-    def create_room(self, host_name: str, max_players: int = 4, blitz_rule: str = "true_random") -> dict[str, Any]:
-        if max_players < 2 or max_players > 6:
-            raise ValueError("Player count must be between 2 and 6")
+    def create_room(
+        self, host_name: str, max_players: int = DEFAULT_PLAYERS, blitz_rule: str = "true_random"
+    ) -> dict[str, Any]:
+        """Reserve the first seat for the host and issue a room code."""
+        if not MIN_PLAYERS <= max_players <= MAX_PLAYERS:
+            raise ValueError(f"Player count must be between {MIN_PLAYERS} and {MAX_PLAYERS}")
         code = secrets.token_hex(3).upper()
         while code in self.rooms:
             code = secrets.token_hex(3).upper()
@@ -74,6 +83,7 @@ class GameManager:
         }
 
     def join_room(self, code: str, name: str) -> dict[str, Any]:
+        """Allocate a seat before the host starts the game."""
         room = self.rooms.get(code.upper())
         if room is None:
             raise ValueError("Room not found")
@@ -98,6 +108,7 @@ class GameManager:
         }
 
     def start_game(self, code: str, token: str, spectra: bool = False) -> dict[str, Any]:
+        """Check host access, optionally seat Spectra and initialize the board."""
         room = self._room(code)
         if token != room.host_token:
             raise ValueError("Only the host can start the game")
@@ -106,7 +117,7 @@ class GameManager:
         if spectra:
             bot = self.join_room(code, "Spectra")
             room.bot_id = bot["player_id"]
-        if len(room.seats) < 2:
+        if len(room.seats) < MIN_PLAYERS:
             raise ValueError("Need at least 2 players")
 
         seats = sorted(room.seats.values(), key=lambda s: s.player_id)
@@ -120,6 +131,7 @@ class GameManager:
         return {"lobby": room.public_lobby(), "state": room.state.to_dict()}
 
     def get_state(self, code: str, token: str) -> dict[str, Any]:
+        """Return the lobby or a board filtered for the authenticated seat."""
         room = self._room(code)
         seat = self._seat(room, token)
         if room.state is None:
@@ -132,6 +144,7 @@ class GameManager:
         }
 
     def perform(self, code: str, token: str, payload: dict[str, Any]) -> dict[str, Any]:
+        """Apply a command as the authenticated player and return their updated view."""
         room = self._room(code)
         seat = self._seat(room, token)
         if room.state is None or not room.started:

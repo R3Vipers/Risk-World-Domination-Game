@@ -1,3 +1,5 @@
+"""Map data, player holdings, cards and turn stages."""
+
 from __future__ import annotations
 
 import json
@@ -6,6 +8,20 @@ from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 from typing import Any
+
+from .constants import PLAYER_COLORS, PROJECT_ROOT
+
+__all__ = [
+    "PLAYER_COLORS",
+    "Continent",
+    "Country",
+    "Player",
+    "RiskCard",
+    "RiskCardType",
+    "RiskMap",
+    "TurnStage",
+    "default_map_path",
+]
 
 
 class RiskCardType(str, Enum):
@@ -34,6 +50,7 @@ class RiskCard:
     card_type: RiskCardType
 
     def to_dict(self) -> dict[str, Any]:
+        """Include the hand only when the caller permits card details."""
         return {"id": self.card_id, "type": self.card_type.value}
 
 
@@ -46,6 +63,7 @@ class Country:
     neighbours: set[int] = field(default_factory=set)
 
     def to_dict(self) -> dict[str, Any]:
+        """Return the public fields needed by the browser."""
         return {
             "id": self.country_id,
             "name": self.name,
@@ -63,6 +81,7 @@ class Continent:
     reinforcement_value: int = 0
 
     def to_dict(self) -> dict[str, Any]:
+        """Return the public fields needed by the browser."""
         return {
             "id": self.continent_id,
             "name": self.name,
@@ -94,6 +113,7 @@ class Player:
         self.cards = [c for c in self.cards if c.card_id not in remove_ids]
 
     def to_dict(self, countries: dict[int, Country], include_cards: bool = True) -> dict[str, Any]:
+        """Return the public fields needed by the browser."""
         data: dict[str, Any] = {
             "id": self.player_id,
             "name": self.name,
@@ -108,17 +128,9 @@ class Player:
         return data
 
 
-PLAYER_COLORS = [
-    "#c45c48",
-    "#3d7ea6",
-    "#4f7d4a",
-    "#b8860b",
-    "#6b5b95",
-    "#2f4f4f",
-]
-
-
 class RiskMap:
+    """Build a fresh territory graph and continent bonuses from a map file."""
+
     def __init__(self, path: Path | str) -> None:
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
@@ -151,6 +163,7 @@ class RiskMap:
         self._wildcards = int(data["wildcards"])
 
     def build_deck(self) -> list[RiskCard]:
+        """Shuffle territory cards and wildcards for a new game."""
         type_map = {
             0: RiskCardType.INFANTRY,
             1: RiskCardType.CAVALRY,
@@ -168,6 +181,7 @@ class RiskMap:
         return [c.country_id for c in self.countries.values() if c.owner_id is None]
 
     def to_dict(self) -> dict[str, Any]:
+        """Return the public fields needed by the browser."""
         return {
             "countries": {str(cid): c.to_dict() for cid, c in self.countries.items()},
             "continents": {str(cid): c.to_dict() for cid, c in self.continents.items()},
@@ -175,4 +189,4 @@ class RiskMap:
 
 
 def default_map_path() -> Path:
-    return Path(__file__).resolve().parent.parent / "data" / "defaultMap.json"
+    return PROJECT_ROOT / "data" / "defaultMap.json"
