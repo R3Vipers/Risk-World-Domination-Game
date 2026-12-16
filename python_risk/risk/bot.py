@@ -6,7 +6,7 @@ import subprocess
 from .actions import _calculate_trade_armies
 from .combat import recommended_mode
 from .model import TurnStage
-from .spectra import MAX_CONQUESTS, request_plan
+from .spectra import request_plan
 from .spectra_trace import write
 
 
@@ -14,7 +14,7 @@ def objectives(state):
     owned = state.current_player.occupied
     continents = [c.country_ids for c in state.map.continents.values()]
     for ids in sorted(continents, key=lambda ids: len(set(ids) - owned)):
-        if 0 < len(set(ids) - owned) <= MAX_CONQUESTS:
+        if set(ids) - owned:
             yield "continent", ids
 
     def by_defense(ids):
@@ -25,7 +25,7 @@ def objectives(state):
             for x in by_defense(ids):
                 yield "break", [x]
     for other in sorted(state.players.values(), key=lambda p: p.sum_troops(state.map.countries)):
-        if other != state.current_player and 0 < len(other.occupied) <= MAX_CONQUESTS:
+        if other != state.current_player and other.occupied:
             yield "eliminate", sorted(other.occupied)
     if not state.won_battle:
         for x in by_defense(set(state.map.countries) - owned):

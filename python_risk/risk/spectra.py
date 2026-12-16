@@ -11,11 +11,8 @@ import time
 from .spectra_trace import write
 
 
-MAX_CONQUESTS = 4
-
-
 def corridor(board, missing):
-    """Connect isolated target groups to friendly borders within the search limit."""
+    """Add a shortest approach from a friendly border for each target group."""
     region = set(missing)
     remaining = set(missing)
     while remaining:
@@ -36,7 +33,7 @@ def corridor(board, missing):
                 region.update(path)
                 break
             for n in board[x][2]:
-                if n not in seen and len(region.union(path, [n])) <= MAX_CONQUESTS:
+                if n not in seen:
                     seen.add(n)
                     queue.append((n, path + [n]))
         else:
@@ -84,9 +81,25 @@ def solve(board, reserve, placements, goals, trace=None):
                  if board[x][0] or x in region]
         entries = {x for x, _ in edges if board[x][0]}
         if not entries:
-            write(trace, "SKIP no entry within conquest limit")
+            write(trace, "SKIP no connected friendly entry")
             continue
         allowed = entries.intersection(placements)
+        # Each conquest consumes at least D mobile troops. Only the final
+        # conquest of each stack can use the risky tier and save one troop.
+        mobile = sum(board[x][1] - 1 for x in entries)
+        stacks = sum(board[x][1] > 1 for x in entries)
+        if reserve and allowed:
+            mobile += reserve
+            stacks += int(any(board[x][1] == 1 for x in allowed))
+        minimum = sum(board[x][1] for x in missing) + max(0, len(missing) - stacks)
+        if mobile < minimum:
+            write(trace, f"SKIP {mobile} mobile troops available, need at least {minimum}")
+            continue
+        # Each attack consumes one enemy fact. Allow every target and transit
+        # territory, the optional placement, and the planner's initial state.
+        depth = len(region) + bool(reserve) + 1
+        write(trace, f"BUDGET targets={len(missing)} transit={len(region - missing)} "
+                     f"placements={int(bool(reserve))} depth={depth}")
         if reserve and not allowed:
             allowed = placements[:1]  # mandatory traded-card placement elsewhere
         facts = {r(f"(edge c{x} c{y})") for x, y in edges}
@@ -104,7 +117,6 @@ def solve(board, reserve, placements, goals, trace=None):
         actions = [place] if reserve else []
         for tier in tiers:
             actions.append(tier)
-            depth = len(region) + bool(reserve) + 1
             write(trace, f"QUERY goal={goal} depth={depth} actions={[str(a.predicate) for a in actions]}\n"
                   + "  facts " + " ".join(sorted(map(str, facts))))
             started = time.monotonic()

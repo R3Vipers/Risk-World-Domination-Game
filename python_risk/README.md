@@ -68,9 +68,13 @@ round followed by Blitz. Ties use the 75% threshold. After a manual roll the
 bot asks Spectra for a new plan. Before using the next step the bot checks
 ownership, adjacency and both troop counts, replanning if they differ.
 
-Search is limited to four conquests per problem, with short connecting routes
-to isolated objectives. Longer campaigns require multiple plans. The bot can
-plan again after a chain finishes. A 30-second timeout applies per planner
+Spectra is the only AI opponent. Human-only rooms are supported.
+For each objective the search includes all missing targets, a shortest approach
+to each isolated target group, and one deployment if reserves remain. For
+example, six targets and one transit territory allow seven attacks plus
+deployment. The BUDGET log includes one additional level for the initial state.
+Goals with too few mobile troops even under optimistic losses are skipped.
+A 30-second timeout applies per planner
 process across its goal attempts. On failure the bot uses a legal deployment
 fallback or ends attacks. The browser waits for the bot turn to finish.
 

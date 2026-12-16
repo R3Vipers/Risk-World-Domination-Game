@@ -36,7 +36,19 @@ async def smoke(rule="true_random"):
     assert room["token"] not in trace
     print("Spectra turn ok", state.spectra_log)
 
+def deep_plans():
+    # One deployment, one transit conquest and six objective territories.
+    board = {x: (x == 0, 1, sorted({x-1, x+1} & set(range(8)))) for x in range(8)}
+    for objective in ("continent", "eliminate", "break", "card"):
+        targets = list(range(2, 8)) if objective in ("continent", "eliminate") else [7]
+        steps = solve(board, 16, [0], [(objective, targets)])
+        assert steps[0] == ["place", 0, 1, 16]
+        assert [step[1:3] for step in steps[1:]] == [[x, x+1] for x in range(7)]
+        print(objective, "seven conquests ok")
+
+
 if __name__ == "__main__":
+    deep_plans()
     run()
     board, reserve, allowed, goals = example()
     assert solve(board, reserve, allowed, goals) == [
